@@ -1,0 +1,187 @@
+config:
+  target: 'http://localhost:3000'
+  phases:
+    # Warm-up phase
+    - duration: 30
+      arrivalRate: 5
+      name: "Warm-up"
+    
+    # Ramp-up phase
+    - duration: 60
+      arrivalRate: 5
+      rampTo: 50
+      name: "Ramp-up"
+    
+    # Sustained load phase
+    - duration: 120
+      arrivalRate: 50
+      name: "Sustained load"
+    
+    # Peak load phase
+    - duration: 60
+      arrivalRate: 50
+      rampTo: 100
+      name: "Peak load"
+    
+    # Cool-down phase
+    - duration: 30
+      arrivalRate: 100
+      rampTo: 5
+      name: "Cool-down"
+
+  defaults:
+    headers:
+      'Content-Type': 'application/json'
+      'User-Agent': 'Artillery Load Test'
+
+  variables:
+    # Test API keys for load testing
+    apiKeys:
+      - 'gw_load_test_key_1'
+      - 'gw_load_test_key_2'
+      - 'gw_load_test_key_3'
+      - 'gw_load_test_key_4'
+      - 'gw_load_test_key_5'
+    
+    # Test endpoints
+    endpoints:
+      - '/api/v1/users'
+      - '/api/v1/orders'
+      - '/api/v1/products'
+      - '/api/v1/analytics'
+
+  plugins:
+    metrics-by-endpoint:
+      useOnlyRequestNames: true
+    
+    # Custom plugin for API gateway specific metrics
+    expect:
+      outputFormat: 'json'
+
+scenarios:
+  # Basic API access scenario
+  - name: "Basic API Access"
+    weight: 40
+    flow:
+      - get:
+          url: "{{ $randomString() }}"
+          headers:
+            x-api-key: "{{ $randomString(apiKeys) }}"
+          capture:
+            - json: "$.data"
+              as: "responseData"
+          expect:
+            - statusCode: [200, 429] # Allow rate limiting
+            - hasHeader: "x-ratelimit-limit"
+            - hasHeader: "x-ratelimit-remaining"
+
+  # Admin operations scenario
+  - name: "Admin Operations"
+    weight: 20
+    flow:
+      - get:
+          url: "/api/v1/admin/keys"
+          headers:
+            x-api-key: "{{ $randomString(apiKeys) }}"
+          expect:
+            - statusCode: [200, 401, 403, 429]
+      
+      - post:
+          url: "/api/v1/admin/keys"
+          headers:
+            x-api-key: "{{ $randomString(apiKeys) }}"
+          json:
+            name: "Load Test Key {{ $randomString() }}"
+            rate_limit: 1000
+            permissions: ["read", "write"]
+          expect:
+            - statusCode: [201, 400, 401, 403, 429]
+
+  # Analytics access scenario
+  - name: "Analytics Access"
+    weight: 15
+    flow:
+      - get:
+          url: "/api/v1/analytics/usage"
+          headers:
+            x-api-key: "{{ $randomString(apiKeys) }}"
+          qs:
+            period: "24h"
+          expect:
+            - statusCode: [200, 401, 429]
+      
+      - get:
+          url: "/api/v1/analytics/realtime"
+          headers:
+            x-api-key: "{{ $randomString(apiKeys) }}"
+          expect:
+            - statusCode: [200, 401, 429]
+
+  # Rate limiting stress test
+  - name: "Rate Limiting Stress"
+    weight: 15
+    flow:
+      - loop:
+          - get:
+              url: "/api/v1/test-endpoint"
+              headers:
+                x-api-key: "{{ $randomString(apiKeys) }}"
+              expect:
+                - statusCode: [200, 429]
+        count: 10
+
+  # Mixed workload scenario
+  - name: "Mixed Workload"
+    weight: 10
+    flow:
+      # Read operations
+      - get:
+          url: "{{ $randomString(endpoints) }}"
+          headers:
+            x-api-key: "{{ $randomString(apiKeys) }}"
+          expect:
+            - statusCode: [200, 404, 429]
+      
+      # Write operations
+      - post:
+          url: "{{ $randomString(endpoints) }}"
+          headers:
+            x-api-key: "{{ $randomString(apiKeys) }}"
+          json:
+            data: "test data {{ $randomString() }}"
+          expect:
+            - statusCode: [200, 201, 400, 401, 429]
+      
+      # Update operations
+      - put:
+          url: "{{ $randomString(endpoints) }}/{{ $randomInt(1, 1000) }}"
+          headers:
+            x-api-key: "{{ $randomString(apiKeys) }}"
+          json:
+            data: "updated data {{ $randomString() }}"
+          expect:
+            - statusCode: [200, 404, 401, 429]
+
+# Custom functions for load testing
+functions:
+  generateTestData: |
+    function(context, events, done) {
+      context.vars.testData = {
+        timestamp: Date.now(),
+        randomId: Math.floor(Math.random() * 10000),
+        testString: 'load-test-' + Math.random().toString(36).substring(7)
+      };
+      return done();
+    }
+
+# Performance thresholds
+expect:
+  # Response time thresholds
+  p95: 500  # 95th percentile under 500ms
+  p99: 1000 # 99th percentile under 1000ms
+  
+  # Error rate thresholds
+  maxErrorRate: 5  # Maximum 5% error rate
+  
+  # Throughput thresholds
+  minThroughput: 100  # Minimum 100 requests per second

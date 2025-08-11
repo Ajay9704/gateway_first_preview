@@ -1,0 +1,24 @@
+FROM node:18-alpine
+
+WORKDIR /app
+
+# Copy package files
+COPY package*.json ./
+
+# Install dependencies
+RUN npm ci --only=production
+
+# Copy mock service source
+COPY mock-service/ ./mock-service/
+
+# Create non-root user
+RUN addgroup -g 1001 -S nodejs
+RUN adduser -S mockuser -u 1001
+
+# Change ownership
+RUN chown -R mockuser:nodejs /app
+USER mockuser
+
+EXPOSE 4000
+
+CMD ["node", "mock-service/index.js"]

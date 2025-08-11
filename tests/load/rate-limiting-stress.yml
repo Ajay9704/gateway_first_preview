@@ -1,0 +1,112 @@
+config:
+  target: 'http://localhost:3000'
+  phases:
+    # Burst test - high load for short duration
+    - duration: 30
+      arrivalRate: 200
+      name: "Burst test"
+    
+    # Sustained high load
+    - duration: 60
+      arrivalRate: 150
+      name: "Sustained high load"
+    
+    # Extreme load test
+    - duration: 30
+      arrivalRate: 300
+      name: "Extreme load"
+
+  defaults:
+    headers:
+      'Content-Type': 'application/json'
+
+  variables:
+    # Different API keys with different rate limits
+    lowLimitKeys:
+      - 'gw_low_limit_1'  # 100 req/min
+      - 'gw_low_limit_2'
+      - 'gw_low_limit_3'
+    
+    mediumLimitKeys:
+      - 'gw_medium_limit_1'  # 1000 req/min
+      - 'gw_medium_limit_2'
+      - 'gw_medium_limit_3'
+    
+    highLimitKeys:
+      - 'gw_high_limit_1'  # 10000 req/min
+      - 'gw_high_limit_2'
+      - 'gw_high_limit_3'
+
+  plugins:
+    metrics-by-endpoint:
+      useOnlyRequestNames: true
+    
+    # Track rate limiting specific metrics
+    expect:
+      outputFormat: 'json'
+
+scenarios:
+  # Test low rate limit keys
+  - name: "Low Rate Limit Stress"
+    weight: 30
+    flow:
+      - get:
+          url: "/api/v1/test-endpoint"
+          headers:
+            x-api-key: "{{ $randomString(lowLimitKeys) }}"
+          expect:
+            - statusCode: [200, 429]
+            - hasHeader: "x-ratelimit-limit"
+          capture:
+            - header: "x-ratelimit-remaining"
+              as: "remaining"
+            - header: "x-ratelimit-reset"
+              as: "resetTime"
+
+  # Test medium rate limit keys
+  - name: "Medium Rate Limit Stress"
+    weight: 40
+    flow:
+      - get:
+          url: "/api/v1/test-endpoint"
+          headers:
+            x-api-key: "{{ $randomString(mediumLimitKeys) }}"
+          expect:
+            - statusCode: [200, 429]
+            - hasHeader: "x-ratelimit-limit"
+
+  # Test high rate limit keys
+  - name: "High Rate Limit Stress"
+    weight: 30
+    flow:
+      - get:
+          url: "/api/v1/test-endpoint"
+          headers:
+            x-api-key: "{{ $randomString(highLimitKeys) }}"
+          expect:
+            - statusCode: [200, 429]
+            - hasHeader: "x-ratelimit-limit"
+
+  # Rapid fire test - many requests in quick succession
+  - name: "Rapid Fire Test"
+    weight: 20
+    flow:
+      - loop:
+          - get:
+              url: "/api/v1/rapid-test"
+              headers:
+                x-api-key: "{{ $randomString(lowLimitKeys) }}"
+              expect:
+                - statusCode: [200, 429]
+        count: 20
+
+# Rate limiting specific expectations
+expect:
+  # Most requests should be rate limited under extreme load
+  statusCode:
+    200: 30  # 30% success rate expected
+    429: 70  # 70% rate limited expected
+  
+  # Response times should remain low even when rate limited
+  p95: 200  # 95th percentile under 200ms
+  p99: 500  # 99th percentile under 500ms

@@ -1,0 +1,130 @@
+# Enterprise API Gateway Configuration
+
+# Server Configuration
+server:
+  port: 3000
+  host: "0.0.0.0"
+  cors:
+    enabled: true
+    origins: ["*"]
+  
+# Database Configuration
+database:
+  url: "${DATABASE_URL}"
+  pool:
+    max: 20
+    min: 2
+    idle_timeout: 30000
+
+# Redis Configuration
+redis:
+  url: "${REDIS_URL}"
+  key_prefix: "gateway:"
+
+# Authentication Configuration
+auth:
+  jwt:
+    secret: "${JWT_SECRET}"
+    expires_in: "24h"
+  api_key:
+    header_name: "X-API-Key"
+    cache_ttl: 300
+
+# Rate Limiting Configuration
+rate_limiting:
+  default_limit: 1000
+  window_seconds: 60
+  algorithm: "sliding_window" # or "token_bucket"
+  
+  # Per-endpoint limits
+  endpoints:
+    "/hello": 100
+    "/secure-data": 500
+    "/admin/*": 50
+
+# Proxy Routes Configuration
+proxy:
+  routes:
+    - path: "/api/users/*"
+      target: "${USERS_SERVICE_URL:-http://localhost:4001}"
+      methods: ["GET", "POST", "PUT", "DELETE"]
+      auth_required: true
+      rate_limit: 100
+      timeout: 30000
+      
+    - path: "/api/orders/*"
+      target: "${ORDERS_SERVICE_URL:-http://localhost:4002}"
+      methods: ["GET", "POST"]
+      auth_required: true
+      rate_limit: 50
+      timeout: 30000
+      
+    - path: "/api/public/*"
+      target: "${PUBLIC_SERVICE_URL:-http://localhost:4003}"
+      methods: ["GET"]
+      auth_required: false
+      rate_limit: 200
+      timeout: 15000
+
+# Webhook Configuration
+webhooks:
+  enabled: true
+  secret: "${WEBHOOK_SECRET}"
+  events:
+    - "rate_limit_exceeded"
+    - "auth_failure"
+    - "new_user_registered"
+    - "api_key_created"
+    - "service_error"
+
+# Monetization Configuration
+monetization:
+  enabled: true
+  stripe:
+    secret_key: "${STRIPE_SECRET_KEY}"
+    webhook_secret: "${STRIPE_WEBHOOK_SECRET}"
+  
+  plans:
+    free:
+      requests_per_month: 10000
+      rate_limit: 100
+      price_cents: 0
+      
+    pro:
+      requests_per_month: 100000
+      rate_limit: 1000
+      price_cents: 2900
+      
+    enterprise:
+      requests_per_month: 1000000
+      rate_limit: 5000
+      price_cents: 9900
+
+# Observability Configuration
+observability:
+  metrics:
+    enabled: true
+    endpoint: "/metrics"
+    
+  logging:
+    level: "${LOG_LEVEL:-info}"
+    format: "json"
+    
+  tracing:
+    enabled: false
+    jaeger_endpoint: "http://localhost:14268/api/traces"
+
+# Security Configuration
+security:
+  ip_whitelist:
+    enabled: false
+    allowed_ips: []
+    
+  request_validation:
+    enabled: true
+    max_body_size: "1mb"
+    
+  response_headers:
+    "X-Content-Type-Options": "nosniff"
+    "X-Frame-Options": "DENY"
+    "X-XSS-Protection": "1; mode=block"

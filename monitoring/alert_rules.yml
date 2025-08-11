@@ -1,0 +1,157 @@
+groups:
+  - name: api_gateway_alerts
+    rules:
+      # Service availability
+      - alert: ServiceDown
+        expr: up == 0
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Service {{ $labels.job }} is down"
+          description: "Service {{ $labels.job }} on {{ $labels.instance }} has been down for more than 1 minute"
+
+      # API Gateway performance
+      - alert: HighRequestLatency
+        expr: histogram_quantile(0.95, rate(http_request_duration_seconds_bucket{job="gateway"}[5m])) > 0.5
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "High request latency detected"
+          description: "95th percentile latency is {{ $value }}s, above 500ms threshold for 5 minutes"
+
+      - alert: HighErrorRate
+        expr: rate(http_requests_total{job="gateway",status_code=~"5.."}[5m]) / rate(http_requests_total{job="gateway"}[5m]) > 0.05
+        for: 2m
+        labels:
+          severity: critical
+        annotations:
+          summary: "High error rate detected"
+          description: "Error rate is {{ $value | humanizePercentage }} for 2 minutes"
+
+      - alert: RateLimitExceeded
+        expr: rate(rate_limit_hits_total[5m]) > 10
+        for: 1m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Rate limit frequently exceeded"
+          description: "Rate limit exceeded {{ $value }} times per second for tenant {{ $labels.tenant_id }}"
+
+      # Authentication and security
+      - alert: HighAuthFailures
+        expr: rate(auth_failures_total[5m]) > 5
+        for: 2m
+        labels:
+          severity: warning
+        annotations:
+          summary: "High authentication failure rate"
+          description: "Auth failures: {{ $value }} per second ({{ $labels.reason }})"
+
+      - alert: SuspiciousAPIKeyUsage
+        expr: rate(api_key_requests_total[1h]) > 10000
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Unusual API key usage pattern"
+          description: "API key {{ $labels.api_key_id }} has {{ $value }} requests per hour"
+
+      - alert: PotentialDDoSAttack
+        expr: rate(http_requests_total[1m]) > 1000
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Potential DDoS attack detected"
+          description: "Request rate is {{ $value }} per second, indicating possible attack"
+
+      # Database alerts
+      - alert: DatabaseConnectionIssues
+        expr: increase(database_connection_errors_total[5m]) > 0
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Database connection issues"
+          description: "Database connection errors detected for {{ $labels.job }}"
+
+      - alert: DatabaseHighConnections
+        expr: pg_stat_database_numbackends / pg_settings_max_connections > 0.8
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Database connection pool nearly exhausted"
+          description: "Database connections at {{ $value | humanizePercentage }} of maximum"
+
+      # Redis alerts
+      - alert: RedisConnectionIssues
+        expr: increase(redis_connection_errors_total[5m]) > 0
+        for: 1m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Redis connection issues"
+          description: "Redis connection errors detected for {{ $labels.job }}"
+
+      - alert: RedisHighMemoryUsage
+        expr: redis_memory_used_bytes / redis_memory_max_bytes > 0.9
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Redis memory usage high"
+          description: "Redis memory usage is {{ $value | humanizePercentage }}"
+
+  - name: system_alerts
+    rules:
+      # System resource alerts
+      - alert: HighCPUUsage
+        expr: 100 - (avg by(instance) (irate(node_cpu_seconds_total{mode="idle"}[5m])) * 100) > 80
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "High CPU usage"
+          description: "CPU usage is {{ $value }}% on {{ $labels.instance }}"
+
+      - alert: HighMemoryUsage
+        expr: (node_memory_MemTotal_bytes - node_memory_MemAvailable_bytes) / node_memory_MemTotal_bytes > 0.9
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "High memory usage"
+          description: "Memory usage is {{ $value | humanizePercentage }} on {{ $labels.instance }}"
+
+      - alert: DiskSpaceLow
+        expr: (node_filesystem_avail_bytes / node_filesystem_size_bytes) < 0.1
+        for: 5m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Disk space low"
+          description: "Disk space is {{ $value | humanizePercentage }} full on {{ $labels.instance }}"
+
+  - name: business_alerts
+    rules:
+      # Business metrics
+      - alert: RevenueDropAlert
+        expr: rate(billing_revenue_total[1h]) < rate(billing_revenue_total[1h] offset 24h) * 0.5
+        for: 30m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Significant revenue drop detected"
+          description: "Hourly revenue is 50% below same time yesterday"
+
+      - alert: WebhookDeliveryFailures
+        expr: rate(webhook_delivery_failures_total[5m]) > 0.1
+        for: 2m
+        labels:
+          severity: warning
+        annotations:
+          summary: "High webhook delivery failure rate"
+          description: "Webhook delivery failures at {{ $value }} per second"
